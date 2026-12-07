@@ -1,0 +1,33 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  linear-traceability:
+    name: linear-traceability
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a Linear issue key in the title and a matching Closes line in the body
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          title_key="$(printf '%s' "$PR_TITLE" | grep -Eo '^SOC-[0-9]+' || true)"
+          if [ -z "$title_key" ]; then
+            echo "::error::The PR title must start with a Linear issue key, for example 'SOC-5: FR-1 chat streams agent text'."
+            exit 1
+          fi
+          if ! printf '%s' "$PR_BODY" | grep -Eiq "(closes|fixes) +${title_key}([^0-9]|$)"; then
+            echo "::error::The PR body must contain 'Closes ${title_key}'."
+            exit 1
+          fi
+          if printf '%s' "$PR_BODY" | grep -Eq '^- \[ \] Criterion [0-9]'; then
+            echo "::error::Replace the template's placeholder acceptance criteria with the real ones from ${title_key}."
+            exit 1
+          fi
+          echo "Linear issue ${title_key} is named in the title and body."
