@@ -80,3 +80,7 @@ button:disabled { cursor: default; opacity: 0.5; }
 .source { flex: 1; margin: 0; padding: 10px 14px; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); tab-size: 2; }
 .hljs-keyword, .hljs-built_in, .hljs-literal { color: #7c3aed; } .hljs-string, .hljs-attr { color: #15803d; } .hljs-comment { color: var(--muted); font-style: italic; }
 .hljs-number, .hljs-title, .hljs-name { color: #b45309; } .hljs-type, .hljs-tag { color: #0369a1; }
+.preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.preview-bar .spacer { flex: 1; } .preview-bar a.btn { text-decoration: none; }
+.preview iframe { flex: 1; border: 0; background: #fff; width: 100%; }

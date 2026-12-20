@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { ProjectLive } from "../lib/useProject";
 import { Code } from "./Code";
+import { Preview } from "./Preview";
 import { Terminal } from "./Terminal";
 
 interface Tab {
@@ -10,6 +11,7 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
+  { id: "preview", label: "Preview", render: (live) => <Preview state={live.state} /> },
   { id: "code", label: "Code", render: (live, projectId) => <Code projectId={projectId} state={live.state} /> },
   { id: "terminal", label: "Terminal", render: (live) => <Terminal chunks={live.state.terminal} /> },
 ];
