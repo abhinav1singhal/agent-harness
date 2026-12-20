@@ -1,5 +1,6 @@
 import type { Budget, EventBody, RunStatus, Usage } from "@harness/protocol";
 import type { Sandbox } from "@harness/sandbox";
+import { z } from "zod";
 import { fingerprint, VerifyGate } from "./gate";
 import { compactHistory } from "./history";
 import { classifyCommand } from "./policy";
@@ -26,6 +27,30 @@ const VERIFY_SPEC: ToolSpec = {
   description: "Run the project's checks (types, tests, build, boot). Call this after you change code and before finish. finish is refused until verify passes after your last change.",
   inputSchema: { type: "object", properties: {} },
 };
+
+const PLAN_SPEC: ToolSpec = {
+  name: "update_plan",
+  description:
+    "Create or update the task checklist the user sees pinned in the chat. Send the full list every time. Keep items short. Mark exactly one item in_progress while you work on it, and done when finished.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { text: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
+          required: ["text", "status"],
+        },
+      },
+    },
+    required: ["items"],
+  },
+};
+
+const PlanArgs = z.object({
+  items: z.array(z.object({ text: z.string().trim().min(1).max(200), status: z.enum(["pending", "in_progress", "done"]) })).min(1).max(20),
+});
 
 export interface RunOptions {
   runId: string;
@@ -91,7 +116,7 @@ class TextBuffer {
 export async function runAgent(o: RunOptions): Promise<RunResult> {
   const started = Date.now();
   const tools = o.tools ?? CORE_TOOLS;
-  const specs: ToolSpec[] = [...tools.map((t) => t.spec), ...(o.verifyCommand ? [VERIFY_SPEC] : []), ...CONTROL_SPECS];
+  const specs: ToolSpec[] = [...tools.map((t) => t.spec), ...(o.verifyCommand ? [VERIFY_SPEC] : []), PLAN_SPEC, ...CONTROL_SPECS];
   const gate = o.verifyCommand ? new VerifyGate() : undefined;
   const price = priceFor(o.model, o.prices);
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -210,6 +235,16 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
           } else {
             res = { ok: true, output: "Run finished." };
             ended = { status: "done", summary };
+          }
+        } else if (use.name === "update_plan") {
+          const parsed = PlanArgs.safeParse(use.input);
+          if (!parsed.success) {
+            res = { ok: false, output: "Invalid plan: send items as a list of { text, status } with status pending, in_progress or done." };
+          } else {
+            const items = parsed.data.items.map((it, i) => ({ id: String(i + 1), ...it }));
+            o.emit({ type: "plan_updated", runId: o.runId, items });
+            const done = items.filter((i) => i.status === "done").length;
+            res = { ok: true, output: `Plan updated (${done} of ${items.length} done).` };
           }
         } else if (use.name === "verify" && o.verifyCommand) {
           res = await untilStopped(runVerify(o, gate!, abort.signal), abort.signal, { ok: false, output: "The run was stopped before verify finished." });

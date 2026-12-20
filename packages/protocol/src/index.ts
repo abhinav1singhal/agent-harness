@@ -167,3 +167,12 @@ export function parseServerMessage(raw: string): ParseResult<ServerMessage> {
 export function parseEvent(raw: unknown): ParseResult<HarnessEvent> {
   return parseWith(HarnessEvent, raw);
 }
+
+/** The current plan checklist for a project: the items of the latest plan_updated event. */
+export function latestPlan(events: HarnessEvent[]): PlanItem[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "plan_updated") return e.items;
+  }
+  return [];
+}
