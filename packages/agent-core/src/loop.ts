@@ -47,6 +47,10 @@ export interface RunOptions {
    * Resolves when the user answers an approval request. Without it, commands in the "ask" tier are
    * refused (headless runs have nobody to ask).
    */
+  /** The user pressed Stop (FR-2). */
+  signal?: AbortSignal;
+  /** Messages the user sent while the run was going. Called at the start of every turn. */
+  drainInbox?: () => string[];
   requestApproval?: (req: { approvalId: string; callId: string; command: string; reason: string }) => Promise<"approved" | "denied">;
   prices?: Record<string, Price>;
   /** Waits between provider retries. Injectable for tests. */
@@ -117,6 +121,14 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
 
   o.emit({ type: "run_started", runId: o.runId, model: o.model });
   const abort = new AbortController();
+  let stopped = false;
+  const onStop = () => {
+    stopped = true;
+    abort.abort();
+  };
+  if (o.signal?.aborted) onStop();
+  o.signal?.addEventListener("abort", onStop, { once: true });
+  const stoppedResult = () => finish("interrupted", "Stopped by the user.");
   let wallHit = false;
   const wallTimer = setTimeout(() => {
     wallHit = true;
@@ -125,8 +137,18 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
 
   try {
     for (;;) {
+      if (stopped) return stoppedResult();
       const before = overBudget();
       if (before) return finish("budget_exceeded", before);
+
+      // Messages sent mid-run join the conversation at the next turn (FR-2).
+      const queued = o.drainInbox?.() ?? [];
+      if (queued.length) {
+        const blocks: ContentBlock[] = queued.map((text) => ({ type: "text", text }));
+        const last = messages.at(-1);
+        if (last?.role === "user") last.content = [...last.content, ...blocks];
+        else messages.push({ role: "user", content: blocks });
+      }
 
       // ---- one model turn, with retries for temporary provider errors ----
       let attempt = 0;
@@ -145,6 +167,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
           throw e;
         }
       }
+      if (stopped) return stoppedResult();
       turns++;
       total = addUsage(total, turn.usage);
       o.emit({ type: "usage", runId: o.runId, usage: usageNow(), budget });
@@ -172,8 +195,8 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       const results: ContentBlock[] = [];
       let ended: { status: RunStatus; summary: string } | undefined;
       for (const use of turn.uses) {
-        if (ended) {
-          results.push({ type: "tool_result", toolUseId: use.id, content: "Skipped: the run already ended.", isError: true });
+        if (ended || stopped) {
+          results.push({ type: "tool_result", toolUseId: use.id, content: stopped ? "Skipped: the user stopped the run." : "Skipped: the run already ended.", isError: true });
           continue;
         }
         o.emit({ type: "tool_call_started", runId: o.runId, callId: use.id, name: use.name, args: use.input });
@@ -189,13 +212,17 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
             ended = { status: "done", summary };
           }
         } else if (use.name === "verify" && o.verifyCommand) {
-          res = await runVerify(o, gate!, abort.signal);
+          res = await untilStopped(runVerify(o, gate!, abort.signal), abort.signal, { ok: false, output: "The run was stopped before verify finished." });
         } else if (use.name === "ask_user") {
           const q = String((use.input as { question?: unknown }).question ?? "").trim() || "The agent needs more information.";
           res = { ok: true, output: "Question sent to the user." };
           ended = { status: "needs_input", summary: q };
         } else {
-          res = await runTool(o, tools, use, abort.signal, gate, Math.max(1, budget.maxWallMs - (Date.now() - started)));
+          res = await untilStopped(
+            runTool(o, tools, use, abort.signal, gate, Math.max(1, budget.maxWallMs - (Date.now() - started))),
+            abort.signal,
+            { ok: false, output: "The run was stopped before this finished." },
+          );
         }
         o.emit({
           type: "tool_call_finished", runId: o.runId, callId: use.id, ok: res.ok, output: res.output,
@@ -205,17 +232,47 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       }
       messages.push({ role: "user", content: results });
       if (ended) return finish(ended.status, ended.summary);
+      if (stopped) return stoppedResult();
       const afterTools = overBudget();
       if (afterTools) return finish("budget_exceeded", afterTools);
     }
   } catch (e) {
+    if (stopped) return stoppedResult();
     if (wallHit) return finish("budget_exceeded", overBudget() ?? "Run budget exceeded: time.");
     const message = e instanceof Error ? e.message : String(e);
     o.emit({ type: "error", runId: o.runId, message });
     return finish("error", message);
   } finally {
     clearTimeout(wallTimer);
+    o.signal?.removeEventListener("abort", onStop);
   }
+}
+
+/** How long a tool may take to wind down after Stop before the loop gives up on it. */
+const STOP_GRACE_MS = 1500;
+
+/** Wait for a promise, but once the signal aborts give it only a short grace period, then use the fallback. */
+function untilStopped<T>(work: Promise<T>, signal: AbortSignal, fallback: T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      timer = setTimeout(() => resolve(fallback), STOP_GRACE_MS);
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (v) => {
+        if (timer) clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        if (timer) clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
 }
 
 async function collectTurn(
@@ -244,7 +301,7 @@ async function collectTurn(
 }
 
 /** Returns a refusal result when the command may not run, or undefined when it may. */
-async function checkCommandPolicy(o: RunOptions, use: ToolUseBlock): Promise<ToolResult | undefined> {
+async function checkCommandPolicy(o: RunOptions, use: ToolUseBlock, signal: AbortSignal): Promise<ToolResult | undefined> {
   const command = String((use.input as { command?: unknown }).command ?? "");
   const decision = classifyCommand(command);
   if (decision.tier === "allow") return undefined;
@@ -252,7 +309,12 @@ async function checkCommandPolicy(o: RunOptions, use: ToolUseBlock): Promise<Too
   if (!o.requestApproval) return { ok: false, output: `This command needs the user's approval (${decision.reason}) and none is available in this run. Choose another way.` };
   const approvalId = `ap-${use.id}`;
   o.emit({ type: "approval_requested", runId: o.runId, approvalId, callId: use.id, command, reason: decision.reason });
-  const answer = await o.requestApproval({ approvalId, callId: use.id, command, reason: decision.reason }).catch(() => "denied" as const);
+  // Waiting for a person is not work to wind down: Stop ends the wait at once.
+  const answer = await new Promise<"approved" | "denied">((resolve) => {
+    if (signal.aborted) return resolve("denied");
+    signal.addEventListener("abort", () => resolve("denied"), { once: true });
+    o.requestApproval!({ approvalId, callId: use.id, command, reason: decision.reason }).then(resolve, () => resolve("denied"));
+  });
   o.emit({ type: "approval_resolved", runId: o.runId, approvalId, decision: answer });
   return answer === "approved" ? undefined : { ok: false, output: "The user denied this command. Do not retry it; choose another approach or ask the user." };
 }
@@ -276,7 +338,7 @@ async function runTool(
 ): Promise<ToolResult> {
   const tool = toolByName(tools, use.name);
   if (tool && use.name === "run_command") {
-    const blocked = await checkCommandPolicy(o, use);
+    const blocked = await checkCommandPolicy(o, use, signal);
     if (blocked) return blocked;
   }
   if (!tool) return { ok: false, output: `Unknown tool: ${use.name}. Available: ${tools.map((t) => t.spec.name).join(", ")}, finish, ask_user.` };
