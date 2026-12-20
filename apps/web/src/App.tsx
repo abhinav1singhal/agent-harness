@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Chat } from "./components/Chat";
 import { useProject } from "./lib/useProject";
 
 /** The open project lives in the address (#/p/<id>), so a reload comes back to the same place. */
@@ -28,7 +29,7 @@ export function App() {
       {live.rejected && <div className="banner bad">{live.rejected}</div>}
       <main className="panes">
         <section className="pane" aria-label="Chat">
-          <div className="empty">{projectId ? "Loading the conversation…" : "Open or create a project to start."}</div>
+          {projectId ? <Chat live={live} /> : <div className="empty">Open or create a project to start.</div>}
         </section>
         <section className="pane" aria-label="Workspace">
           <div className="empty">{projectId ? "Preview, Code and Terminal appear here." : "Your app will show up here as the agent builds it."}</div>
