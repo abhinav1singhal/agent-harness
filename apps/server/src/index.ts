@@ -5,3 +5,5 @@ export * from "./harness.js";
 export * from "./settings.js";
 export * from "./projects.js";
 export * from "./api.js";
+export * from "./static.js";
+export * from "./bootstrap.js";

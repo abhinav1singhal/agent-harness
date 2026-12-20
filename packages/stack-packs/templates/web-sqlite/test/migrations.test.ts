@@ -9,7 +9,9 @@ const real = join(__dirname, "..", "migrations");
 describe("migrations", () => {
   it("apply once, in order, and are safe to run again", () => {
     const db = openDb(":memory:");
-    expect(migrate(db, real)).toEqual(["0001_init.sql"]);
+    const applied = migrate(db, real);
+    expect(applied[0]).toBe("0001_init.sql");
+    expect(applied).toEqual([...applied].sort()); // in order, however many migrations the project has grown
     expect(migrate(db, real)).toEqual([]);
   });
 
