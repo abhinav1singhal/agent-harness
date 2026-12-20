@@ -10,6 +10,8 @@ export function rebuildMessages(events: HarnessEvent[]): Message[] {
   let text = ""; // assistant text in the current turn
   let uses: ToolUseBlock[] = [];
   let results = new Map<string, ToolResultBlock>();
+  // User messages sent while a tool call was still running join the same user message as its result.
+  let deferred: string[] = [];
 
   const flushTurn = (): ToolResultBlock[] => {
     if (!text && uses.length === 0) return [];
@@ -26,11 +28,12 @@ export function rebuildMessages(events: HarnessEvent[]): Message[] {
     results = new Map();
     return out;
   };
+  const takeDeferred = (): ContentBlock[] => deferred.splice(0).map((t) => ({ type: "text" as const, text: t }));
 
   let pendingResults: ToolResultBlock[] = [];
   const sendResults = () => {
     if (pendingResults.length) {
-      messages.push({ role: "user", content: pendingResults });
+      messages.push({ role: "user", content: [...pendingResults, ...takeDeferred()] });
       pendingResults = [];
     }
   };
@@ -38,8 +41,12 @@ export function rebuildMessages(events: HarnessEvent[]): Message[] {
   for (const e of events) {
     switch (e.type) {
       case "user_message": {
+        if (uses.length > 0 && results.size < uses.length) {
+          deferred.push(e.text);
+          break;
+        }
         const carried = flushTurn();
-        const content: ContentBlock[] = [...pendingResults, ...carried, { type: "text", text: e.text }];
+        const content: ContentBlock[] = [...pendingResults, ...carried, ...takeDeferred(), { type: "text", text: e.text }];
         pendingResults = [];
         messages.push({ role: "user", content });
         break;
@@ -72,7 +79,7 @@ export function rebuildMessages(events: HarnessEvent[]): Message[] {
   }
   pendingResults.push(...flushTurn());
   // Leftover results only matter if a user message follows; the caller appends that.
-  if (pendingResults.length) messages.push({ role: "user", content: pendingResults });
+  if (pendingResults.length || deferred.length) messages.push({ role: "user", content: [...pendingResults, ...takeDeferred()] });
   return mergeAdjacentUsers(messages);
 }
 
