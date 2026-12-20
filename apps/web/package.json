@@ -8,16 +8,16 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@harness/protocol": "workspace:*",
+    "@harness/protocol": "*",
     "highlight.js": "^11.13.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@harness/agent-core": "workspace:*",
-    "@harness/sandbox": "workspace:*",
-    "@harness/server": "workspace:*",
-    "@harness/store": "workspace:*",
+    "@harness/agent-core": "*",
+    "@harness/sandbox": "*",
+    "@harness/server": "*",
+    "@harness/store": "*",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/ws": "^8.5.0",
