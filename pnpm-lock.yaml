@@ -44,6 +44,9 @@ importers:
       fastify:
         specifier: ^5.0.0
         version: 5.12.10
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       zod:
         specifier: ^3.24.1
         version: 3.25.76
@@ -691,6 +694,9 @@ packages:
 
   fastq@1.20.5:
     resolution: {integrity: sha512-+dv5giXJKX0KDuv811PTv40wzmuwvan6gane0VJdtiThfHRFUzPIKp+Q9e1kT/oanUDCgj7ppIp8X2E2JWt8KQ==}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   find-my-way@9.10.2:
     resolution: {integrity: sha512-gbLMuTm2FV5QiRh/eM0uhL4nyOvbSqqa2K3mASAtkIqxvY8ZmoLOCLMd2syLWT/SyhrvOR7GPxOKj/kcV6o8bg==}
@@ -1446,6 +1452,8 @@ snapshots:
   fastq@1.20.5:
     dependencies:
       reusify: 1.1.0
+
+  fflate@0.8.4: {}
 
   find-my-way@9.10.2:
     dependencies:
