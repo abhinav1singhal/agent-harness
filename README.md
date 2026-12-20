@@ -2,7 +2,36 @@
 
 A two-pane web app for building software with an AI agent. A chat with the agent sits on the left. A live workspace (preview, code, terminal) sits on the right. The MVP agent builds small, tested, running full-stack web apps on one stack: TypeScript, React + Vite, Fastify, SQLite.
 
-Status: planning is done, build has not started.
+Status: the MVP is built. It has not yet been used with a real model key or a real Docker daemon (see "What is and is not proven").
+
+## Run it
+
+You need Node 22.13 or newer, pnpm, and Docker. Your Anthropic API key goes in the app, not in a file.
+
+```bash
+pnpm install
+docker build -t harness-sandbox -f docker/sandbox.Dockerfile docker   # once
+pnpm start                                                            # builds the web app and starts the server
+```
+
+Open http://127.0.0.1:4317, click Settings, paste your Anthropic API key, then create a project and tell the agent what to build.
+
+- The server only listens on 127.0.0.1 and refuses other hosts and origins. It is for one person on one computer.
+- Each project runs in its own Docker container with no secrets in it. The key stays in the server. Containers reach the internet only through an allowlist proxy for the npm and pip registries (port 3128).
+- Data (the event log database, and in local mode the workspaces) lives in `~/.harness`. Change it with `HARNESS_DATA`. Change the port with `HARNESS_PORT`.
+- Spend: the default model is Haiku. The monthly ceiling defaults to $10: you are warned at 80% and new runs are blocked at 100% until you raise it in Settings. Every run is also capped (cost, steps, minutes) and can never spend more than what is left of the month.
+- `HARNESS_SANDBOX=local pnpm start` runs the agent's commands directly on your computer with no isolation. Use it only to develop the harness itself.
+- Export code (top bar) gives a zip of the project. Unzip it and follow its README (`npm install`, `npm run dev` or `npm start`). Download trace gives the project's event log as JSONL.
+
+Development: `pnpm test` (the end-to-end test installs real npm packages, so it needs network), `pnpm typecheck`, and `pnpm --filter @harness/web dev` for the browser app with hot reload (start the server first).
+
+## What is and is not proven
+
+| Proven by tests in CI | Not yet proven |
+| --- | --- |
+| The agent loop, tools, verify gate, permissions, budgets, Stop, plan, commit, headless run (scripted model) | A real Anthropic response end to end. The provider is tested against recorded streaming shapes, not the live API |
+| Create a project from the real template, run the real checks, build a feature, run the app, export, trace (scripted model, local sandbox) | Docker. The Docker sandbox is tested against a fake CLI runner only; build the image and try a project before trusting it |
+| Reconnect and replay with no gaps or repeats; the key never reaches the project environment; spend ceiling | The browser UI is covered by logic tests and a production build, not by automated browser tests |
 
 ## Where things live
 
