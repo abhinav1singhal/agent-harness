@@ -1,0 +1,203 @@
+import type { EventBody, RunStatus, Usage } from "@harness/protocol";
+import type { Sandbox } from "@harness/sandbox";
+import { compactHistory } from "./history";
+import { addUsage, costOf, Price, priceFor, ZERO_USAGE } from "./pricing";
+import { CORE_TOOLS, Tool, ToolContext, ToolResult, toolByName } from "./tools";
+import { ContentBlock, Message, ModelProvider, ProviderError, TokenUsage, ToolSpec, ToolUseBlock } from "./types";
+
+/** Tools the loop handles itself. */
+export const CONTROL_SPECS: ToolSpec[] = [
+  {
+    name: "finish",
+    description: "End the run because the work is complete. Give a plain summary for the user: what you built, how to use it, and anything left undone.",
+    inputSchema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] },
+  },
+  {
+    name: "ask_user",
+    description: "Stop and ask the user one precise question you cannot answer yourself. The run pauses until they reply.",
+    inputSchema: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
+  },
+];
+
+export interface RunOptions {
+  runId: string;
+  provider: ModelProvider;
+  model: string;
+  system: string;
+  /** The conversation so far, ending with the user's new message. */
+  messages: Message[];
+  sandbox: Sandbox;
+  emit(body: EventBody): void;
+  tools?: Tool[];
+  maxTokensPerTurn?: number;
+  prices?: Record<string, Price>;
+  /** Waits between provider retries. Injectable for tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface RunResult {
+  status: RunStatus;
+  summary: string;
+  usage: Usage;
+}
+
+const MAX_RETRIES = 2;
+const MAX_TURNS_GUARD = 60;
+
+class TextBuffer {
+  private buf = "";
+  private timer?: ReturnType<typeof setTimeout>;
+  constructor(private flushFn: (text: string) => void) {}
+  push(t: string) {
+    this.buf += t;
+    if (this.buf.length >= 120) this.flush();
+    else this.timer ??= setTimeout(() => this.flush(), 40);
+  }
+  flush() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    if (this.buf) {
+      const t = this.buf;
+      this.buf = "";
+      this.flushFn(t);
+    }
+  }
+}
+
+export async function runAgent(o: RunOptions): Promise<RunResult> {
+  const started = Date.now();
+  const tools = o.tools ?? CORE_TOOLS;
+  const specs: ToolSpec[] = [...tools.map((t) => t.spec), ...CONTROL_SPECS];
+  const price = priceFor(o.model, o.prices);
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const messages = [...o.messages];
+  let total: TokenUsage = ZERO_USAGE;
+  let turns = 0;
+  let nudged = false;
+
+  const usageNow = (): Usage => ({ ...total, costUsd: costOf(total, price), turns, elapsedMs: Date.now() - started });
+  const finish = (status: RunStatus, summary: string): RunResult => {
+    o.emit({ type: "run_finished", runId: o.runId, status, summary });
+    return { status, summary, usage: usageNow() };
+  };
+
+  o.emit({ type: "run_started", runId: o.runId, model: o.model });
+  const abort = new AbortController();
+
+  try {
+    for (;;) {
+      if (turns >= MAX_TURNS_GUARD) return finish("error", "The run took too many turns and was stopped.");
+
+      // ---- one model turn, with retries for temporary provider errors ----
+      let attempt = 0;
+      let turn: { text: string; uses: ToolUseBlock[]; usage: TokenUsage } | undefined;
+      while (!turn) {
+        const buffer = new TextBuffer((text) => o.emit({ type: "text_delta", runId: o.runId, text }));
+        try {
+          turn = await collectTurn(o, specs, compactHistory(messages), buffer, abort.signal);
+        } catch (e) {
+          buffer.flush();
+          if (e instanceof ProviderError && e.retryable && attempt < MAX_RETRIES) {
+            attempt++;
+            await sleep(500 * 2 ** attempt);
+            continue;
+          }
+          throw e;
+        }
+      }
+      turns++;
+      total = addUsage(total, turn.usage);
+      o.emit({ type: "usage", runId: o.runId, usage: usageNow() });
+
+      const content: ContentBlock[] = [];
+      if (turn.text) content.push({ type: "text", text: turn.text });
+      content.push(...turn.uses);
+      messages.push({ role: "assistant", content });
+
+      if (turn.uses.length === 0) {
+        if (!nudged) {
+          nudged = true;
+          messages.push({
+            role: "user",
+            content: [{ type: "text", text: "Continue the work with tools, or end the run: call finish with a summary, or ask_user with a question." }],
+          });
+          continue;
+        }
+        return finish("needs_input", turn.text || "The agent stopped without a final message.");
+      }
+
+      // ---- run the tools ----
+      const results: ContentBlock[] = [];
+      let ended: { status: RunStatus; summary: string } | undefined;
+      for (const use of turn.uses) {
+        if (ended) {
+          results.push({ type: "tool_result", toolUseId: use.id, content: "Skipped: the run already ended.", isError: true });
+          continue;
+        }
+        o.emit({ type: "tool_call_started", runId: o.runId, callId: use.id, name: use.name, args: use.input });
+        const t0 = Date.now();
+        let res: ToolResult;
+        if (use.name === "finish") {
+          const summary = String((use.input as { summary?: unknown }).summary ?? "").trim() || "Done.";
+          res = { ok: true, output: "Run finished." };
+          ended = { status: "done", summary };
+        } else if (use.name === "ask_user") {
+          const q = String((use.input as { question?: unknown }).question ?? "").trim() || "The agent needs more information.";
+          res = { ok: true, output: "Question sent to the user." };
+          ended = { status: "needs_input", summary: q };
+        } else {
+          res = await runTool(o, tools, use, abort.signal);
+        }
+        o.emit({
+          type: "tool_call_finished", runId: o.runId, callId: use.id, ok: res.ok, output: res.output,
+          durationMs: Date.now() - t0, truncated: res.truncated ?? false,
+        });
+        results.push({ type: "tool_result", toolUseId: use.id, content: res.output, isError: !res.ok });
+      }
+      messages.push({ role: "user", content: results });
+      if (ended) return finish(ended.status, ended.summary);
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    o.emit({ type: "error", runId: o.runId, message });
+    return finish("error", message);
+  }
+}
+
+async function collectTurn(
+  o: RunOptions, specs: ToolSpec[], messages: Message[], buffer: TextBuffer, signal: AbortSignal,
+): Promise<{ text: string; uses: ToolUseBlock[]; usage: TokenUsage }> {
+  let text = "";
+  const uses: ToolUseBlock[] = [];
+  let usage: TokenUsage = ZERO_USAGE;
+  const stream = o.provider.stream(
+    { model: o.model, system: o.system, messages, tools: specs, maxTokens: o.maxTokensPerTurn ?? 4096 },
+    signal,
+  );
+  for await (const chunk of stream) {
+    if (chunk.type === "text") {
+      text += chunk.text;
+      buffer.push(chunk.text);
+    } else if (chunk.type === "tool_use") {
+      buffer.flush();
+      uses.push({ type: "tool_use", id: chunk.id, name: chunk.name, input: chunk.input });
+    } else {
+      usage = chunk.usage;
+    }
+  }
+  buffer.flush();
+  return { text, uses, usage };
+}
+
+async function runTool(o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: AbortSignal): Promise<ToolResult> {
+  const tool = toolByName(tools, use.name);
+  if (!tool) return { ok: false, output: `Unknown tool: ${use.name}. Available: ${tools.map((t) => t.spec.name).join(", ")}, finish, ask_user.` };
+  const ctx: ToolContext = {
+    sandbox: o.sandbox,
+    signal,
+    terminal: (data, stream) => o.emit({ type: "terminal_output", runId: o.runId, callId: use.id, stream, data }),
+    fileChanged: (path, kind) => o.emit({ type: "file_changed", runId: o.runId, path, kind }),
+    processChanged: ({ state, ...rest }) => o.emit({ type: "process_status", status: state, ...rest }),
+  };
+  return tool.run(use.input, ctx);
+}
