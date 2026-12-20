@@ -34,6 +34,18 @@ A solo maintainer cannot approve their own pull request on GitHub, and an audito
 - Record the compensating control in each PR: the AI assistance section, the criteria checked against tests, and the diff read in full.
 - Add a second reviewer, and one required approval, as soon as a teammate joins.
 
+### Decision on 2026-12-20: AI-reviewed self-merge during the MVP build
+
+The maintainer authorized Claude to review and merge pull requests for the MVP build, to move fast. This is weaker than independent human review, because the same assistant writes and reviews the change. Compensating controls:
+
+- Every PR still needs a Linear key, a filled-in criteria list and a passing `linear-traceability` check before Claude merges.
+- Every PR carries an AI assistance statement saying who wrote and who merged it.
+- Tests and typecheck run in CI on every PR (SOC-33). Claude does not merge on a red build.
+- The maintainer made and confirmed every decision (D1 to D6) before it was built.
+- Change areas with security impact (sandbox, permissions, secrets) have unit tests for the guarantees in the PRD, listed in each PR.
+
+Revisit when a second person joins, or before any hosted use.
+
 ## Related controls this repo does not cover
 
 Access management for GitHub, Linear and the model provider; secrets handling beyond "never commit them"; vendor risk review of those providers; backup and recovery; incident response. Track these as separate Linear issues when compliance becomes a goal.
