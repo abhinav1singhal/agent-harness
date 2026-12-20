@@ -2,6 +2,7 @@ import type { Budget, EventBody, RunStatus, Usage } from "@harness/protocol";
 import type { Sandbox } from "@harness/sandbox";
 import { z } from "zod";
 import { fingerprint, VerifyGate } from "./gate";
+import { commitRun } from "./commit";
 import { compactHistory } from "./history";
 import { classifyCommand } from "./policy";
 import { addUsage, costOf, Price, priceFor, ZERO_USAGE } from "./pricing";
@@ -68,6 +69,8 @@ export interface RunOptions {
   /** Limits for this run; anything left out uses DEFAULT_BUDGET. */
   budget?: Partial<Budget>;
   verifyTimeoutMs?: number;
+  /** Commit the project with the run summary as the message when the run ends as done (FR-14). */
+  commitOnDone?: boolean;
   /**
    * Resolves when the user answers an approval request. Without it, commands in the "ask" tier are
    * refused (headless runs have nobody to ask).
@@ -266,7 +269,17 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         results.push({ type: "tool_result", toolUseId: use.id, content: res.output, isError: !res.ok });
       }
       messages.push({ role: "user", content: results });
-      if (ended) return finish(ended.status, ended.summary);
+      if (ended) {
+        if (ended.status === "done" && o.commitOnDone) {
+          try {
+            const c = await commitRun(o.sandbox, ended.summary);
+            if (c) o.emit({ type: "commit_created", runId: o.runId, sha: c.sha, message: c.message });
+          } catch (e) {
+            o.emit({ type: "error", runId: o.runId, message: `The work is done but could not be committed. ${e instanceof Error ? e.message : e}` });
+          }
+        }
+        return finish(ended.status, ended.summary);
+      }
       if (stopped) return stoppedResult();
       const afterTools = overBudget();
       if (afterTools) return finish("budget_exceeded", afterTools);
