@@ -22,6 +22,15 @@ export const Usage = z.object({
 });
 export type Usage = z.infer<typeof Usage>;
 
+/** Per-run limits (FR-16). Sent with usage events so the UI can draw the meter. */
+export const Budget = z.object({
+  maxTurns: z.number().int().positive(),
+  maxTokens: z.number().int().positive(),
+  maxWallMs: z.number().int().positive(),
+  maxCostUsd: z.number().positive(),
+});
+export type Budget = z.infer<typeof Budget>;
+
 /** Event bodies, without the envelope. Add new events here only. */
 export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("user_message"), text: z.string().min(1) }),
@@ -85,7 +94,7 @@ export const EventBody = z.discriminatedUnion("type", [
     approvalId: z.string(),
     decision: z.enum(["approved", "denied"]),
   }),
-  z.object({ type: z.literal("usage"), runId: z.string(), usage: Usage }),
+  z.object({ type: z.literal("usage"), runId: z.string(), usage: Usage, budget: Budget.optional() }),
   z.object({ type: z.literal("commit_created"), runId: z.string(), sha: z.string(), message: z.string() }),
   z.object({
     type: z.literal("run_finished"),

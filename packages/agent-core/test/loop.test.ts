@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EventBody, HarnessEvent } from "@harness/protocol";
+import type { Budget, EventBody, HarnessEvent } from "@harness/protocol";
 import { RunStatus } from "@harness/protocol";
 import { LocalSandbox } from "@harness/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,11 +23,11 @@ afterEach(async () => {
 
 const userMsg = (text: string): Message[] => [{ role: "user", content: [{ type: "text", text }] }];
 
-async function go(provider: ModelProvider, text = "build it") {
+async function go(provider: ModelProvider, text = "build it", budget: Partial<Budget> = {}) {
   const events: EventBody[] = [];
   const result = await runAgent({
     runId: "r1", provider, model: "claude-haiku-5-5", system: "sys", messages: userMsg(text), sandbox,
-    emit: (b) => events.push(b), sleep: async () => {},
+    emit: (b) => events.push(b), sleep: async () => {}, budget,
   });
   return { result, events };
 }
@@ -49,7 +49,7 @@ describe("every run ends in exactly one allowed state (FR-4)", () => {
     ["text only, twice", () => new ScriptedProvider([[say("hmm"), end()]]), "needs_input"],
     ["provider error", () => failing(false), "error"],
     ["provider error after retries", () => failing(true), "error"],
-    ["runaway loop", () => new ScriptedProvider([[call("x", "list_files", {}), end("tool_use")]]), "error"],
+    ["runaway loop", () => new ScriptedProvider([[call("x", "list_files", {}), end("tool_use")]]), "budget_exceeded"],
   ];
 
   for (const [name, make, expected] of scenarios) {
@@ -148,7 +148,7 @@ describe("the loop", () => {
   it("emits cumulative usage with cost", async () => {
     const big = { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     const p = new ScriptedProvider([[call("1", "list_files", {}), end("tool_use", big)], [call("2", "finish", { summary: "x" }), end("tool_use", big)]]);
-    const { events, result } = await go(p);
+    const { events, result } = await go(p, "build it", { maxTokens: 100_000_000 });
     const usages = events.filter((e) => e.type === "usage") as any[];
     expect(usages).toHaveLength(2);
     expect(usages[0].usage.costUsd).toBeCloseTo(0.1); // 1M input tokens at Haiku 5.5 price
