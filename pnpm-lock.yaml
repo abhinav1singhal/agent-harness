@@ -41,6 +41,12 @@ importers:
 
   packages/sandbox: {}
 
+  packages/stack-packs:
+    dependencies:
+      '@harness/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
+
   packages/store:
     dependencies:
       '@harness/protocol':
