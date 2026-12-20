@@ -84,3 +84,7 @@ button:disabled { cursor: default; opacity: 0.5; }
 .preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
 .preview-bar .spacer { flex: 1; } .preview-bar a.btn { text-decoration: none; }
 .preview iframe { flex: 1; border: 0; background: #fff; width: 100%; }
+.projectbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.projectbar select, .projectbar input { font: inherit; padding: 5px 8px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.projectbar a.btn { text-decoration: none; font-size: 13px; }
+.err-text { color: var(--bad); font-size: 13px; }
