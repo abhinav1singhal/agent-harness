@@ -24,6 +24,8 @@ export interface HarnessDeps {
   sandboxes: SandboxManager;
   getRunConfig: () => RunConfig;
   pack?: StackPack;
+  /** A reason to refuse messages for this project right now (for example while it is being set up). */
+  blocked?: (projectId: string) => string | undefined;
 }
 
 interface ActiveRun {
@@ -78,9 +80,10 @@ export class Harness implements CommandHandler {
     return { ok: true };
   }
 
-  /** Subclasses can refuse a message before it is recorded (for example while a project is being set up). */
-  protected beforeMessage(_projectId: string): CommandResult | undefined {
-    return undefined;
+  /** Refuses a message before it is recorded. */
+  protected beforeMessage(projectId: string): CommandResult | undefined {
+    const reason = this.deps.blocked?.(projectId);
+    return reason ? { ok: false, reason } : undefined;
   }
 
   async stop(projectId: string): Promise<CommandResult> {
