@@ -1,0 +1,24 @@
+{
+  "name": "@harness/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@fastify/websocket": "^11.0.0",
+    "@harness/agent-core": "workspace:*",
+    "@harness/protocol": "workspace:*",
+    "@harness/sandbox": "workspace:*",
+    "@harness/stack-packs": "workspace:*",
+    "@harness/store": "workspace:*",
+    "fastify": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.0",
+    "ws": "^8.18.0"
+  }
+}
