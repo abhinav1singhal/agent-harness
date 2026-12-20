@@ -2,6 +2,7 @@ import type { EventBody, RunStatus, Usage } from "@harness/protocol";
 import type { Sandbox } from "@harness/sandbox";
 import { fingerprint, VerifyGate } from "./gate";
 import { compactHistory } from "./history";
+import { classifyCommand } from "./policy";
 import { addUsage, costOf, Price, priceFor, ZERO_USAGE } from "./pricing";
 import { CORE_TOOLS, Tool, ToolContext, ToolResult, toolByName } from "./tools";
 import { ContentBlock, Message, ModelProvider, ProviderError, TokenUsage, ToolSpec, ToolUseBlock } from "./types";
@@ -40,6 +41,11 @@ export interface RunOptions {
   /** The Stack Pack's verify command. When set, the verify gate is on (FR-6). */
   verifyCommand?: string;
   verifyTimeoutMs?: number;
+  /**
+   * Resolves when the user answers an approval request. Without it, commands in the "ask" tier are
+   * refused (headless runs have nobody to ask).
+   */
+  requestApproval?: (req: { approvalId: string; callId: string; command: string; reason: string }) => Promise<"approved" | "denied">;
   prices?: Record<string, Price>;
   /** Waits between provider retries. Injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
@@ -207,6 +213,20 @@ async function collectTurn(
   return { text, uses, usage };
 }
 
+/** Returns a refusal result when the command may not run, or undefined when it may. */
+async function checkCommandPolicy(o: RunOptions, use: ToolUseBlock): Promise<ToolResult | undefined> {
+  const command = String((use.input as { command?: unknown }).command ?? "");
+  const decision = classifyCommand(command);
+  if (decision.tier === "allow") return undefined;
+  if (decision.tier === "deny") return { ok: false, output: `Blocked by policy: ${decision.reason}. Choose another way to do this.` };
+  if (!o.requestApproval) return { ok: false, output: `This command needs the user's approval (${decision.reason}) and none is available in this run. Choose another way.` };
+  const approvalId = `ap-${use.id}`;
+  o.emit({ type: "approval_requested", runId: o.runId, approvalId, callId: use.id, command, reason: decision.reason });
+  const answer = await o.requestApproval({ approvalId, callId: use.id, command, reason: decision.reason }).catch(() => "denied" as const);
+  o.emit({ type: "approval_resolved", runId: o.runId, approvalId, decision: answer });
+  return answer === "approved" ? undefined : { ok: false, output: "The user denied this command. Do not retry it; choose another approach or ask the user." };
+}
+
 async function runVerify(o: RunOptions, gate: VerifyGate, signal: AbortSignal): Promise<ToolResult> {
   const t0 = Date.now();
   const r = await o.sandbox.exec(o.verifyCommand!, {
@@ -223,6 +243,10 @@ async function runVerify(o: RunOptions, gate: VerifyGate, signal: AbortSignal): 
 
 async function runTool(o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: AbortSignal, gate?: VerifyGate): Promise<ToolResult> {
   const tool = toolByName(tools, use.name);
+  if (tool && use.name === "run_command") {
+    const blocked = await checkCommandPolicy(o, use);
+    if (blocked) return blocked;
+  }
   if (!tool) return { ok: false, output: `Unknown tool: ${use.name}. Available: ${tools.map((t) => t.spec.name).join(", ")}, finish, ask_user.` };
   const ctx: ToolContext = {
     sandbox: o.sandbox,
