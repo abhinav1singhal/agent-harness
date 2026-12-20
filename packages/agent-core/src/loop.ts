@@ -1,5 +1,6 @@
 import type { EventBody, RunStatus, Usage } from "@harness/protocol";
 import type { Sandbox } from "@harness/sandbox";
+import { fingerprint, VerifyGate } from "./gate";
 import { compactHistory } from "./history";
 import { addUsage, costOf, Price, priceFor, ZERO_USAGE } from "./pricing";
 import { CORE_TOOLS, Tool, ToolContext, ToolResult, toolByName } from "./tools";
@@ -19,6 +20,12 @@ export const CONTROL_SPECS: ToolSpec[] = [
   },
 ];
 
+const VERIFY_SPEC: ToolSpec = {
+  name: "verify",
+  description: "Run the project's checks (types, tests, build, boot). Call this after you change code and before finish. finish is refused until verify passes after your last change.",
+  inputSchema: { type: "object", properties: {} },
+};
+
 export interface RunOptions {
   runId: string;
   provider: ModelProvider;
@@ -30,6 +37,9 @@ export interface RunOptions {
   emit(body: EventBody): void;
   tools?: Tool[];
   maxTokensPerTurn?: number;
+  /** The Stack Pack's verify command. When set, the verify gate is on (FR-6). */
+  verifyCommand?: string;
+  verifyTimeoutMs?: number;
   prices?: Record<string, Price>;
   /** Waits between provider retries. Injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
@@ -67,7 +77,8 @@ class TextBuffer {
 export async function runAgent(o: RunOptions): Promise<RunResult> {
   const started = Date.now();
   const tools = o.tools ?? CORE_TOOLS;
-  const specs: ToolSpec[] = [...tools.map((t) => t.spec), ...CONTROL_SPECS];
+  const specs: ToolSpec[] = [...tools.map((t) => t.spec), ...(o.verifyCommand ? [VERIFY_SPEC] : []), ...CONTROL_SPECS];
+  const gate = o.verifyCommand ? new VerifyGate() : undefined;
   const price = priceFor(o.model, o.prices);
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const messages = [...o.messages];
@@ -139,14 +150,21 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
         let res: ToolResult;
         if (use.name === "finish") {
           const summary = String((use.input as { summary?: unknown }).summary ?? "").trim() || "Done.";
-          res = { ok: true, output: "Run finished." };
-          ended = { status: "done", summary };
+          const rejection = gate?.checkFinish();
+          if (rejection) {
+            res = { ok: false, output: rejection };
+          } else {
+            res = { ok: true, output: "Run finished." };
+            ended = { status: "done", summary };
+          }
+        } else if (use.name === "verify" && o.verifyCommand) {
+          res = await runVerify(o, gate!, abort.signal);
         } else if (use.name === "ask_user") {
           const q = String((use.input as { question?: unknown }).question ?? "").trim() || "The agent needs more information.";
           res = { ok: true, output: "Question sent to the user." };
           ended = { status: "needs_input", summary: q };
         } else {
-          res = await runTool(o, tools, use, abort.signal);
+          res = await runTool(o, tools, use, abort.signal, gate);
         }
         o.emit({
           type: "tool_call_finished", runId: o.runId, callId: use.id, ok: res.ok, output: res.output,
@@ -189,15 +207,36 @@ async function collectTurn(
   return { text, uses, usage };
 }
 
-async function runTool(o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: AbortSignal): Promise<ToolResult> {
+async function runVerify(o: RunOptions, gate: VerifyGate, signal: AbortSignal): Promise<ToolResult> {
+  const t0 = Date.now();
+  const r = await o.sandbox.exec(o.verifyCommand!, {
+    timeoutMs: o.verifyTimeoutMs ?? 300_000,
+    signal,
+    onOutput: (data, stream) => o.emit({ type: "terminal_output", runId: o.runId, stream, data }),
+  });
+  const ok = r.exitCode === 0 && !r.timedOut && !r.aborted;
+  const output = `${ok ? "Verify passed." : r.timedOut ? "Verify timed out." : `Verify failed (exit ${r.exitCode}).`}\n${r.output}`;
+  gate.recordVerify(ok, r.output);
+  o.emit({ type: "verify_result", runId: o.runId, ok, output: r.output.slice(-4000), durationMs: Date.now() - t0 });
+  return { ok, output, truncated: r.truncated };
+}
+
+async function runTool(o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: AbortSignal, gate?: VerifyGate): Promise<ToolResult> {
   const tool = toolByName(tools, use.name);
   if (!tool) return { ok: false, output: `Unknown tool: ${use.name}. Available: ${tools.map((t) => t.spec.name).join(", ")}, finish, ask_user.` };
   const ctx: ToolContext = {
     sandbox: o.sandbox,
     signal,
     terminal: (data, stream) => o.emit({ type: "terminal_output", runId: o.runId, callId: use.id, stream, data }),
-    fileChanged: (path, kind) => o.emit({ type: "file_changed", runId: o.runId, path, kind }),
+    fileChanged: (path, kind) => {
+      gate?.recordChange();
+      o.emit({ type: "file_changed", runId: o.runId, path, kind });
+    },
     processChanged: ({ state, ...rest }) => o.emit({ type: "process_status", status: state, ...rest }),
   };
-  return tool.run(use.input, ctx);
+  // A shell command may change files too (npm install, sed -i, generators). Compare before and after.
+  const before = gate && use.name === "run_command" ? await fingerprint(o.sandbox) : undefined;
+  const res = await tool.run(use.input, ctx);
+  if (gate && before !== undefined && (await fingerprint(o.sandbox)) !== before) gate.recordChange();
+  return res;
 }
