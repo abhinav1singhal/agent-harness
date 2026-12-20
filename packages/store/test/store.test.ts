@@ -124,3 +124,40 @@ describe("spend and settings", () => {
     s.close();
   });
 });
+
+describe("run export (FR-19)", () => {
+  it("returns exactly one run's full stream, including the message that started it", async () => {
+    const { eventsFromJsonl, eventsToJsonl } = await import("@harness/protocol");
+    const s = new Store(dbPath);
+    s.createProject("a", "A");
+    s.append("a", { type: "user_message", text: "first" });
+    s.append("a", { type: "run_started", runId: "r1", model: "m" });
+    s.append("a", { type: "text_delta", runId: "r1", text: "x" });
+    s.append("a", { type: "run_finished", runId: "r1", status: "done", summary: "ok" });
+    s.append("a", { type: "user_message", text: "second" });
+    s.append("a", { type: "run_started", runId: "r2", model: "m" });
+    s.append("a", { type: "user_message", text: "sent mid-run" });
+    s.append("a", { type: "run_finished", runId: "r2", status: "done", summary: "ok2" });
+
+    const r1 = s.runEvents("a", "r1");
+    expect(r1.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+    const r2 = s.runEvents("a", "r2");
+    expect(r2.map((e) => e.type)).toEqual(["user_message", "run_started", "user_message", "run_finished"]);
+    expect(s.runEvents("a", "nope")).toEqual([]);
+
+    // Export, read back, and compare with what the store holds.
+    expect(eventsFromJsonl(eventsToJsonl(r2))).toEqual(r2);
+    expect(eventsFromJsonl(eventsToJsonl(s.eventsAfter("a")))).toEqual(s.eventsAfter("a"));
+    s.close();
+  });
+
+  it("returns the events so far for a run that is still open", () => {
+    const s = new Store(dbPath);
+    s.createProject("a", "A");
+    s.append("a", { type: "user_message", text: "go" });
+    s.append("a", { type: "run_started", runId: "r1", model: "m" });
+    s.append("a", { type: "text_delta", runId: "r1", text: "x" });
+    expect(s.runEvents("a", "r1")).toHaveLength(3);
+    s.close();
+  });
+});
