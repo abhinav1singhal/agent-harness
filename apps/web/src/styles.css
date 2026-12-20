@@ -66,3 +66,17 @@ button:disabled { cursor: default; opacity: 0.5; }
 .terminal .fg-black { color: #57534e; } .terminal .fg-red { color: #f87171; } .terminal .fg-green { color: #4ade80; } .terminal .fg-yellow { color: #facc15; } .terminal .fg-blue { color: #60a5fa; } .terminal .fg-magenta { color: #e879f9; } .terminal .fg-cyan { color: #22d3ee; } .terminal .fg-white { color: #f5f5f4; }
 .terminal [class*="fg-bright-"] { filter: brightness(1.25); }
 .terminal .fg-bright-black { color: #a8a29e; } .terminal .fg-bright-red { color: #fca5a5; } .terminal .fg-bright-green { color: #86efac; } .terminal .fg-bright-yellow { color: #fde047; } .terminal .fg-bright-blue { color: #93c5fd; } .terminal .fg-bright-magenta { color: #f0abfc; } .terminal .fg-bright-cyan { color: #67e8f9; } .terminal .fg-bright-white { color: #fff; }
+.code { display: flex; flex: 1; min-height: 0; }
+.filetree { width: 230px; min-width: 160px; overflow: auto; border-right: 1px solid var(--line); padding: 6px 0; }
+.filetree ul { list-style: none; margin: 0; padding: 0; }
+.node { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 0; color: var(--ink); padding: 3px 8px; font-size: 13px; }
+.node:hover { background: var(--code); } .node.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.node.deleted { text-decoration: line-through; color: var(--muted); }
+.badge { margin-left: auto; font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--accent); }
+.badge.delete { color: var(--bad); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: auto; }
+.viewer { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.viewer-path { padding: 6px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.source { flex: 1; margin: 0; padding: 10px 14px; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); tab-size: 2; }
+.hljs-keyword, .hljs-built_in, .hljs-literal { color: #7c3aed; } .hljs-string, .hljs-attr { color: #15803d; } .hljs-comment { color: var(--muted); font-style: italic; }
+.hljs-number, .hljs-title, .hljs-name { color: #b45309; } .hljs-type, .hljs-tag { color: #0369a1; }
