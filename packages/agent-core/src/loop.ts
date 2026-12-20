@@ -1,4 +1,4 @@
-import type { EventBody, RunStatus, Usage } from "@harness/protocol";
+import type { Budget, EventBody, RunStatus, Usage } from "@harness/protocol";
 import type { Sandbox } from "@harness/sandbox";
 import { fingerprint, VerifyGate } from "./gate";
 import { compactHistory } from "./history";
@@ -40,6 +40,8 @@ export interface RunOptions {
   maxTokensPerTurn?: number;
   /** The Stack Pack's verify command. When set, the verify gate is on (FR-6). */
   verifyCommand?: string;
+  /** Limits for this run; anything left out uses DEFAULT_BUDGET. */
+  budget?: Partial<Budget>;
   verifyTimeoutMs?: number;
   /**
    * Resolves when the user answers an approval request. Without it, commands in the "ask" tier are
@@ -58,7 +60,9 @@ export interface RunResult {
 }
 
 const MAX_RETRIES = 2;
-const MAX_TURNS_GUARD = 60;
+
+/** Defaults keep one run cheap: a Haiku run at these limits costs well under a dollar. */
+export const DEFAULT_BUDGET: Budget = { maxTurns: 40, maxTokens: 600_000, maxWallMs: 15 * 60_000, maxCostUsd: 1 };
 
 class TextBuffer {
   private buf = "";
@@ -87,12 +91,25 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
   const gate = o.verifyCommand ? new VerifyGate() : undefined;
   const price = priceFor(o.model, o.prices);
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const budget: Budget = { ...DEFAULT_BUDGET, ...o.budget };
   const messages = [...o.messages];
   let total: TokenUsage = ZERO_USAGE;
   let turns = 0;
   let nudged = false;
 
   const usageNow = (): Usage => ({ ...total, costUsd: costOf(total, price), turns, elapsedMs: Date.now() - started });
+  /** The first limit that has been reached, as a sentence for the user, or undefined. */
+  const overBudget = (): string | undefined => {
+    const u = usageNow();
+    const tokens = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+    const hit = (name: string, used: string, limit: string) =>
+      `Run budget exceeded: ${name} ${used} of ${limit}. Raise the limit in Settings, or split the task into smaller steps.`;
+    if (u.turns >= budget.maxTurns) return hit("turns", String(u.turns), String(budget.maxTurns));
+    if (tokens >= budget.maxTokens) return hit("tokens", String(tokens), String(budget.maxTokens));
+    if (u.costUsd >= budget.maxCostUsd) return hit("cost", `$${u.costUsd.toFixed(2)}`, `$${budget.maxCostUsd.toFixed(2)}`);
+    if (wallHit || u.elapsedMs >= budget.maxWallMs) return hit("time", `${Math.round(u.elapsedMs / 1000)}s`, `${Math.round(budget.maxWallMs / 1000)}s`);
+    return undefined;
+  };
   const finish = (status: RunStatus, summary: string): RunResult => {
     o.emit({ type: "run_finished", runId: o.runId, status, summary });
     return { status, summary, usage: usageNow() };
@@ -100,10 +117,16 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
 
   o.emit({ type: "run_started", runId: o.runId, model: o.model });
   const abort = new AbortController();
+  let wallHit = false;
+  const wallTimer = setTimeout(() => {
+    wallHit = true;
+    abort.abort();
+  }, budget.maxWallMs);
 
   try {
     for (;;) {
-      if (turns >= MAX_TURNS_GUARD) return finish("error", "The run took too many turns and was stopped.");
+      const before = overBudget();
+      if (before) return finish("budget_exceeded", before);
 
       // ---- one model turn, with retries for temporary provider errors ----
       let attempt = 0;
@@ -124,7 +147,9 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       }
       turns++;
       total = addUsage(total, turn.usage);
-      o.emit({ type: "usage", runId: o.runId, usage: usageNow() });
+      o.emit({ type: "usage", runId: o.runId, usage: usageNow(), budget });
+      const afterModel = overBudget();
+      if (afterModel) return finish("budget_exceeded", afterModel);
 
       const content: ContentBlock[] = [];
       if (turn.text) content.push({ type: "text", text: turn.text });
@@ -170,7 +195,7 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
           res = { ok: true, output: "Question sent to the user." };
           ended = { status: "needs_input", summary: q };
         } else {
-          res = await runTool(o, tools, use, abort.signal, gate);
+          res = await runTool(o, tools, use, abort.signal, gate, Math.max(1, budget.maxWallMs - (Date.now() - started)));
         }
         o.emit({
           type: "tool_call_finished", runId: o.runId, callId: use.id, ok: res.ok, output: res.output,
@@ -180,11 +205,16 @@ export async function runAgent(o: RunOptions): Promise<RunResult> {
       }
       messages.push({ role: "user", content: results });
       if (ended) return finish(ended.status, ended.summary);
+      const afterTools = overBudget();
+      if (afterTools) return finish("budget_exceeded", afterTools);
     }
   } catch (e) {
+    if (wallHit) return finish("budget_exceeded", overBudget() ?? "Run budget exceeded: time.");
     const message = e instanceof Error ? e.message : String(e);
     o.emit({ type: "error", runId: o.runId, message });
     return finish("error", message);
+  } finally {
+    clearTimeout(wallTimer);
   }
 }
 
@@ -241,7 +271,9 @@ async function runVerify(o: RunOptions, gate: VerifyGate, signal: AbortSignal): 
   return { ok, output, truncated: r.truncated };
 }
 
-async function runTool(o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: AbortSignal, gate?: VerifyGate): Promise<ToolResult> {
+async function runTool(
+  o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: AbortSignal, gate: VerifyGate | undefined, msLeft: number,
+): Promise<ToolResult> {
   const tool = toolByName(tools, use.name);
   if (tool && use.name === "run_command") {
     const blocked = await checkCommandPolicy(o, use);
@@ -257,6 +289,7 @@ async function runTool(o: RunOptions, tools: Tool[], use: ToolUseBlock, signal: 
       o.emit({ type: "file_changed", runId: o.runId, path, kind });
     },
     processChanged: ({ state, ...rest }) => o.emit({ type: "process_status", status: state, ...rest }),
+    maxToolMs: msLeft,
   };
   // A shell command may change files too (npm install, sed -i, generators). Compare before and after.
   const before = gate && use.name === "run_command" ? await fingerprint(o.sandbox) : undefined;
