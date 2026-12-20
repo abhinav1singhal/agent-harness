@@ -6,6 +6,6 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
-    "@harness/sandbox": "workspace:*"
+    "@harness/sandbox": "*"
   }
 }

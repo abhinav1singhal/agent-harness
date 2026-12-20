@@ -17,7 +17,7 @@ This ADR covers two stacks, which should not be confused:
 
 Both use TypeScript.
 
-- **Harness:** TypeScript monorepo (pnpm), React + Vite for the web app, Node with Fastify for the server, SQLite for the event log and metadata. Shared schemas use Zod.
+- **Harness:** TypeScript monorepo (npm workspaces), React + Vite for the web app, Node with Fastify for the server, SQLite for the event log and metadata. Shared schemas use Zod.
 - **Generated apps (`web-sqlite` Stack Pack):** TypeScript, React + Vite, Fastify, SQLite. SQL migrations are plain files applied in order.
 
 One language across the harness and the generated apps means one toolchain in the sandbox image, and prompts and templates that can share conventions.
@@ -33,6 +33,6 @@ PostgreSQL is the second Stack Pack, planned for the data-layer phase. It is add
 
 - SQLite keeps the first data-layer work (schema design and migrations) light and fast to verify, with no server process.
 - SQLite and Postgres differ in types, locking and migration behavior. The migration conventions in the first pack must avoid SQLite-only habits that would not carry over, and the Postgres pack will need its own verify script.
-- The sandbox image needs Node and pnpm, and a prebuilt dependency cache so a new project starts from a working template without a slow install.
+- The sandbox image needs Node and npm, and a prebuilt dependency cache so a new project starts from a working template without a slow install.
 - Switching the harness language later would be expensive. Generated-app stacks stay cheap to add.
 - Revisit the Postgres pack timing at the start of the data-layer phase.

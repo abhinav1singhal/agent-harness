@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { boot } from "./bootstrap.js";
 
 /**
- * The whole app in one process: pnpm start. Local only (ADR 0002).
+ * The whole app in one process: npm start. Local only (ADR 0002).
  *   HARNESS_PORT      port to listen on, default 4317
  *   HARNESS_DATA      where the database and (local mode) workspaces live, default ~/.harness
  *   HARNESS_SANDBOX   docker (default) or local. local runs the agent's commands directly on this

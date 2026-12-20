@@ -28,5 +28,5 @@ Each project gets its own Docker container, created and driven through the Docke
 - Docker must be installed and running. Setup instructions belong in the README.
 - Containers share the host kernel, so isolation is weaker than a microVM. This is acceptable for one trusted user running the agent's own output, and must be revisited before any second user or hosted use.
 - The egress proxy and resource limits are part of the MVP, not later hardening, because they back the no-secrets rule.
-- A prebuilt base image with Node and pnpm keeps project start-up fast and cheap (ADR 0003).
+- A prebuilt base image with Node and npm keeps project start-up fast and cheap (ADR 0003).
 - The adapter must have a fake implementation so the agent loop and evals can run without Docker.

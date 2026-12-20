@@ -6,13 +6,16 @@ Status: the MVP is built. It has not yet been used with a real model key or a re
 
 ## Run it
 
-You need Node 22.13 or newer, pnpm, and Docker. Your Anthropic API key goes in the app, not in a file.
+You need Node 22.13 or newer (with npm), Git and Docker. Your Anthropic API key goes in the app, not in a file.
 
 ```bash
-pnpm install
-docker build -t harness-sandbox -f docker/sandbox.Dockerfile docker   # once
-pnpm start                                                            # builds the web app and starts the server
+npm install
+docker build -t harness-sandbox -f docker/sandbox.Dockerfile docker
+npm start
 ```
+
+Run the `docker build` once. `npm start` builds the web app and starts the server. On Windows use PowerShell or cmd from the repository folder, with Docker Desktop running.
+
 
 Open http://127.0.0.1:4317, click Settings, paste your Anthropic API key, then create a project and tell the agent what to build.
 
@@ -20,10 +23,10 @@ Open http://127.0.0.1:4317, click Settings, paste your Anthropic API key, then c
 - Each project runs in its own Docker container with no secrets in it. The key stays in the server. Containers reach the internet only through an allowlist proxy for the npm and pip registries (port 3128).
 - Data (the event log database, and in local mode the workspaces) lives in `~/.harness`. Change it with `HARNESS_DATA`. Change the port with `HARNESS_PORT`.
 - Spend: the default model is Haiku. The monthly ceiling defaults to $10: you are warned at 80% and new runs are blocked at 100% until you raise it in Settings. Every run is also capped (cost, steps, minutes) and can never spend more than what is left of the month.
-- `HARNESS_SANDBOX=local pnpm start` runs the agent's commands directly on your computer with no isolation. Use it only to develop the harness itself.
+- `HARNESS_SANDBOX=local npm start` (macOS/Linux) or `$env:HARNESS_SANDBOX="local"; npm start` (PowerShell) runs the agent's commands directly on your computer with no isolation. Use it only to develop the harness itself.
 - Export code (top bar) gives a zip of the project. Unzip it and follow its README (`npm install`, `npm run dev` or `npm start`). Download trace gives the project's event log as JSONL.
 
-Development: `pnpm test` (the end-to-end test installs real npm packages, so it needs network), `pnpm typecheck`, and `pnpm --filter @harness/web dev` for the browser app with hot reload (start the server first).
+Development: `npm test` (the end-to-end test installs real npm packages, so it needs network), `npm run typecheck`, and `npm run dev -w @harness/web` for the browser app with hot reload (start the server first).
 
 ## What is and is not proven
 

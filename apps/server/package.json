@@ -10,11 +10,11 @@
   },
   "dependencies": {
     "@fastify/websocket": "^11.0.0",
-    "@harness/agent-core": "workspace:*",
-    "@harness/protocol": "workspace:*",
-    "@harness/sandbox": "workspace:*",
-    "@harness/stack-packs": "workspace:*",
-    "@harness/store": "workspace:*",
+    "@harness/agent-core": "*",
+    "@harness/protocol": "*",
+    "@harness/sandbox": "*",
+    "@harness/stack-packs": "*",
+    "@harness/store": "*",
     "fastify": "^5.0.0",
     "fflate": "^0.8.4",
     "zod": "^3.24.1"

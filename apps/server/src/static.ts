@@ -16,7 +16,7 @@ export function registerStatic(app: FastifyInstance, dir: string): void {
     const target = normalize(join(root, path === "/" ? "index.html" : path));
     const inside = target === root || target.startsWith(root + sep);
     const file = inside && existsSync(target) && statSync(target).isFile() ? target : join(root, "index.html");
-    if (!existsSync(file)) return reply.code(404).send({ error: "The browser app is not built. Run: pnpm build" });
+    if (!existsSync(file)) return reply.code(404).send({ error: "The browser app is not built. Run: npm run build" });
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return reply.header("content-type", type).header("cache-control", file.endsWith("index.html") ? "no-cache" : "public, max-age=31536000, immutable").send(readFileSync(file));
   });
