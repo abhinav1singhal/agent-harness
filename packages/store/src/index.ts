@@ -100,6 +100,27 @@ export class Store {
     return rows.map((r) => ({ seq: r.seq, ts: r.ts, ...JSON.parse(r.body) }) as HarnessEvent);
   }
 
+  /**
+   * Every event of one run: from just after the previous run ended (so the user's message that started it
+   * is included) to its run_finished, or to the latest event if it is still open.
+   */
+  runEvents(projectId: string, runId: string): HarnessEvent[] {
+    const startRow = this.db
+      .prepare("SELECT seq FROM events WHERE project_id = ? AND type = 'run_started' AND json_extract(body, '$.runId') = ?")
+      .get(projectId, runId) as Row | undefined;
+    if (!startRow) return [];
+    const startSeq = Number(startRow.seq);
+    const prev = this.db
+      .prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE project_id = ? AND type = 'run_finished' AND seq < ?")
+      .get(projectId, startSeq) as Row;
+    const endRow = this.db
+      .prepare("SELECT seq FROM events WHERE project_id = ? AND type = 'run_finished' AND json_extract(body, '$.runId') = ?")
+      .get(projectId, runId) as Row | undefined;
+    const from = Number(prev.m);
+    const to = endRow ? Number(endRow.seq) : this.lastSeq(projectId);
+    return this.eventsAfter(projectId, from).filter((e) => e.seq <= to);
+  }
+
   lastSeq(projectId: string): number {
     const r = this.db.prepare("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE project_id = ?").get(projectId) as Row;
     return Number(r.m);

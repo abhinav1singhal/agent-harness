@@ -176,3 +176,26 @@ export function latestPlan(events: HarnessEvent[]): PlanItem[] {
   }
   return [];
 }
+
+/** One JSON event per line. The trace format for export and for evals (FR-19). */
+export function eventsToJsonl(events: HarnessEvent[]): string {
+  return events.map((e) => JSON.stringify(e)).join("\n") + (events.length ? "\n" : "");
+}
+
+/** Read a trace back. Every line is checked against the schema; the first bad line is reported by number. */
+export function eventsFromJsonl(text: string): HarnessEvent[] {
+  const out: HarnessEvent[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (!line.trim()) return;
+    let json: unknown;
+    try {
+      json = JSON.parse(line);
+    } catch {
+      throw new Error(`Trace line ${i + 1} is not valid JSON`);
+    }
+    const r = parseEvent(json);
+    if (!r.ok) throw new Error(`Trace line ${i + 1} is not a valid event: ${r.error}`);
+    out.push(r.value);
+  });
+  return out;
+}
