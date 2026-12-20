@@ -26,12 +26,20 @@ importers:
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@harness/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
 
   packages/protocol:
     dependencies:
       zod:
         specifier: ^3.24.1
         version: 3.25.76
+
+  packages/sandbox: {}
 
   packages/store:
     dependencies:
