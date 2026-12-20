@@ -4,6 +4,7 @@ import type { Store } from "@harness/store";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
 import type { CommandHandler } from "./handler.js";
+import { registerApi, type ApiServices } from "./api.js";
 import { hostAllowed, originAllowed } from "./guard.js";
 
 export const LOCALHOST = "127.0.0.1";
@@ -14,6 +15,7 @@ const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 export interface ServerOptions {
   store: Store;
   handler: CommandHandler;
+  api?: ApiServices;
 }
 
 export async function buildServer(opts: ServerOptions): Promise<FastifyInstance> {
@@ -29,6 +31,8 @@ export async function buildServer(opts: ServerOptions): Promise<FastifyInstance>
   app.get<{ Params: { projectId: string } }>("/ws/projects/:projectId", { websocket: true }, (socket, req) => {
     void serveSocket(socket, req.params.projectId, opts);
   });
+
+  registerApi(app, opts.api ?? {});
 
   return app;
 }
