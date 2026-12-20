@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { ProjectLive } from "../lib/useProject";
+import { Code } from "./Code";
 import { Terminal } from "./Terminal";
 
 interface Tab {
@@ -8,7 +9,10 @@ interface Tab {
   render: (live: ProjectLive, projectId: string) => ReactNode;
 }
 
-const TABS: Tab[] = [{ id: "terminal", label: "Terminal", render: (live) => <Terminal chunks={live.state.terminal} /> }];
+const TABS: Tab[] = [
+  { id: "code", label: "Code", render: (live, projectId) => <Code projectId={projectId} state={live.state} /> },
+  { id: "terminal", label: "Terminal", render: (live) => <Terminal chunks={live.state.terminal} /> },
+];
 
 /** The right pane: Preview, Code and Terminal only (ADR 0006). */
 export function Workspace({ live, projectId }: { live: ProjectLive; projectId: string }) {
