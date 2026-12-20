@@ -8,3 +8,4 @@ export * from "./history";
 export * from "./loop";
 export * from "./policy";
 export * from "./gate";
+export * from "./commit";
