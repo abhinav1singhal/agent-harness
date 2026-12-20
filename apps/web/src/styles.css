@@ -88,3 +88,13 @@ button:disabled { cursor: default; opacity: 0.5; }
 .projectbar select, .projectbar input { font: inherit; padding: 5px 8px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
 .projectbar a.btn { text-decoration: none; font-size: 13px; }
 .err-text { color: var(--bad); font-size: 13px; }
+.pill.warnpill { color: var(--warn); border-color: var(--warn); }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(480px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.dialog h2 { margin: 0 0 4px; font-size: 17px; }
+.dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.dialog input, .dialog select { font: inherit; padding: 7px 9px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.dialog fieldset { border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; gap: 8px; }
+.spendline.warn { color: var(--warn); } .spendline.bad { color: var(--bad); }
+.row.end { justify-content: flex-end; }
