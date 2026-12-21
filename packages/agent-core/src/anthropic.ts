@@ -16,7 +16,7 @@ export function toWire(req: ModelRequest) {
     content: m.content.map((b) =>
       b.type === "tool_result"
         ? { type: "tool_result", tool_use_id: b.toolUseId, content: b.content, is_error: b.isError ?? false }
-        : b,
+        : { ...b }, // a copy: the breakpoint below must not leak into the caller's history
     ),
   }));
   // Cache the conversation so far: breakpoint on the last block of the last message.
