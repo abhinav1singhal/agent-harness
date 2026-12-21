@@ -35,6 +35,18 @@ async function collect(p: ModelProvider, r: ModelRequest): Promise<ModelChunk[]>
 }
 
 describe("Anthropic wire format", () => {
+  it("never sends more than 4 cache breakpoints however long the conversation gets, and leaves the history untouched", () => {
+    const history: any[] = [{ role: "user", content: [{ type: "text", text: "start" }] }];
+    const count = (x: unknown) => JSON.stringify(x).split("cache_control").length - 1;
+    for (let turn = 0; turn < 8; turn++) {
+      const w = toWire({ model: "m", system: "s", maxTokens: 10, tools: [{ name: "a", description: "", inputSchema: {} }, { name: "b", description: "", inputSchema: {} }], messages: history } as any);
+      expect(count(w)).toBeLessThanOrEqual(4);
+      expect(count(history)).toBe(0);
+      history.push({ role: "assistant", content: [{ type: "text", text: `a${turn}` }, { type: "tool_use", id: `t${turn}`, name: "a", input: {} }] });
+      history.push({ role: "user", content: [{ type: "tool_result", toolUseId: `t${turn}`, content: "ok" }] });
+    }
+  });
+
   it("puts cache breakpoints on system, last tool and last message block", () => {
     const w = toWire(req) as any;
     expect(w.system[0].cache_control).toEqual({ type: "ephemeral" });
